@@ -30,6 +30,12 @@ It **informs, orients, reminds and connects**. It does **not** diagnose.
 | **Community** | Fictional local activities (walks, coffee, shared garden, volunteer calls) to fight isolation. |
 | **Emergency** | Opens a call to 112. Filo does not assess the situation. |
 
+## Hardware: Filo Box
+
+For people who do not use a smartphone, **Filo Box** is a small box with two big buttons: green **"Sto bene"** and red **SOS** (hold for 2 seconds). It connects to the app over USB and can also report when the front door opens. It measures **nothing** about health.
+
+Components (≈ €22), wiring, firmware and protocol: see [hardware/README.md](hardware/README.md).
+
 ## The 8 hackathon rules
 
 1. **Non-commercial.** No business model, ads, sales or data collection.
@@ -69,6 +75,7 @@ Switch **IT / EN** at the top for reviewers.
 - `app.js`: state, views and events
 - `i18n.js`: Italian and English text
 - `styles.css`: large-type, high-contrast styles
+- `hardware/`: Filo Box components, wiring and ESP32 firmware
 
 ## License
 

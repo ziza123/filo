@@ -78,6 +78,7 @@
     if (withTime) { o.hour = '2-digit'; o.minute = '2-digit'; }
     return new Intl.DateTimeFormat(locale(), o).format(new Date(ms));
   }
+  function startOfDay(ms) { var d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
   function dayKey(ms) { var d = new Date(ms); return d.getFullYear() + '-' + d.getMonth() + '-' + d.getDate(); }
   function sameDay(a, b) { return a != null && b != null && dayKey(a) === dayKey(b); }
   function person(id) { return state.people.filter(function (p) { return p.id === id; })[0]; }
@@ -92,7 +93,7 @@
     var now = state.simTime;
     if (sameDay(p.lastCheckin, now)) return 'ok';
     if (sameDay(p.calledAt, now)) return 'called';
-    var silentDays = p.lastCheckin == null ? 99 : Math.floor((now - p.lastCheckin) / DAY);
+    var silentDays = p.lastCheckin == null ? 99 : Math.round((startOfDay(now) - startOfDay(p.lastCheckin)) / DAY);
     if (silentDays >= 2) return 'silent';
     if (new Date(now).getHours() >= 12) return 'missed';
     return 'waiting';
@@ -331,7 +332,17 @@
   function footer() {
     return '<footer class="foot"><p>' + t('foot') + ' <strong>' + t('footSos') + '</strong></p>' +
       '<p>' + t('license') + '</p>' +
-      '<details class="demo"><summary>' + t('demo') + '</summary>' +
+      '<details class="demo"' + (box.connected ? ' open' : '') + '><summary>Filo Box</summary>' +
+        '<p class="muted">' + t('boxIntro') + '</p>' +
+        (box.connected
+          ? '<div class="row"><span class="pill ok">' + t('boxConnected') + '</span>' +
+            '<button class="btn sm ghost" data-action="box-disconnect">' + t('boxDisconnect') + '</button></div>'
+          : box.supported
+            ? '<div class="row"><button class="btn sm" data-action="box-connect">' + t('boxConnect') + '</button></div>'
+            : '<p class="small">' + t('boxUnsupported') + '</p>') +
+        (box.error ? '<p class="small">' + esc(box.error) + '</p>' : '') +
+      '</details>' +
+      '<details class="demo sim"><summary>' + t('demo') + '</summary>' +
         '<p class="muted">' + t('simNow', { when: fmt(state.simTime, true) }) + '</p>' +
         '<div class="row">' +
           '<button class="btn sm ghost" data-action="advance" data-value="6">' + t('plus6') + '</button>' +
@@ -349,15 +360,93 @@
     } else {
       body = ({ today: viewPersonToday, reminders: viewReminders, orient: viewOrient, community: viewCommunity, info: viewInfo }[state.tab] || viewPersonToday)();
     }
-    var openDemo = document.querySelector('details.demo[open]') !== null;
+    var openDemo = document.querySelector('details.sim[open]') !== null;
     document.getElementById('app').innerHTML = header() + tabs() + '<main>' + body + '</main>' + footer();
-    if (openDemo) document.querySelector('details.demo').open = true;
+    if (openDemo) document.querySelector('details.sim').open = true;
     save();
+    syncBox();
   }
+
+  function markInTouch(logKey) {
+    var me = person(ME);
+    me.lastCheckin = state.simTime; me.wantsCall = false;
+    me.history = (me.history || []).concat([state.simTime]);
+    addLog(logKey, ME);
+  }
+
+  // ---------- Filo Box (USB, Web Serial) ----------
+  // The box only sends button presses and door openings. No health data exists.
+  var box = { supported: typeof navigator !== 'undefined' && 'serial' in navigator, port: null, reader: null, writer: null, connected: false, lastSent: null, error: null };
+
+  function handleBoxLine(line) {
+    if (line === 'CHECKIN') { markInTouch('logBoxCheckin'); render(); }
+    else if (line === 'DOOR') { markInTouch('logDoor'); render(); }
+    else if (line === 'SOS') { addLog('logSosBox', ME); render(); sendBox('SOSACK'); openSos(); }
+    else if (line.indexOf('HELLO') === 0) { box.lastSent = null; syncBox(); }
+  }
+
+  function sendBox(cmd) {
+    if (!box.writer) return;
+    box.writer.write(new TextEncoder().encode(cmd + '\n')).catch(function () { /* box unplugged */ });
+  }
+
+  // Tell the box whether today's "Sto bene" is done (green LED steady) or not (slow blink).
+  function syncBox() {
+    if (!box.connected) return;
+    var cmd = sameDay(person(ME).lastCheckin, state.simTime) ? 'OK' : 'WAIT';
+    if (cmd !== box.lastSent) { box.lastSent = cmd; sendBox(cmd); }
+  }
+
+  async function connectBox() {
+    box.error = null;
+    try {
+      var port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+      box.port = port;
+      box.writer = port.writable.getWriter();
+      box.connected = true;
+      box.lastSent = null;
+      render();
+      sendBox('PING');
+      readBox(port);
+    } catch (e) {
+      box.error = e && e.name === 'NotFoundError' ? null : String((e && e.message) || e);
+      render();
+    }
+  }
+
+  async function readBox(port) {
+    var decoder = new TextDecoder();
+    var buf = '';
+    box.reader = port.readable.getReader();
+    try {
+      for (;;) {
+        var r = await box.reader.read();
+        if (r.done) break;
+        buf += decoder.decode(r.value, { stream: true });
+        var lines = buf.split('\n');
+        buf = lines.pop();
+        lines.forEach(function (l) { l = l.trim(); if (l) handleBoxLine(l); });
+      }
+    } catch (e) { /* unplugged */ }
+    try { box.reader.releaseLock(); } catch (e) { /* ignore */ }
+    try { box.writer.releaseLock(); } catch (e) { /* ignore */ }
+    try { await port.close(); } catch (e) { /* ignore */ }
+    box.reader = null; box.writer = null; box.port = null; box.connected = false;
+    render();
+  }
+
+  function disconnectBox() {
+    if (box.reader) box.reader.cancel().catch(function () {});
+  }
+
+  // For testing without hardware: FiloBox.receive('CHECKIN' | 'SOS' | 'DOOR').
+  window.FiloBox = { receive: handleBoxLine };
 
   // ---------- SOS dialog ----------
   var dialog = document.getElementById('dialog');
   function openSos() {
+    if (dialog.open) return;
     dialog.innerHTML = '<h2>' + t('sosTitle') + '</h2><p>' + t('sosText') + '</p>' +
       '<a class="btn danger block" href="tel:112" data-action="sos-call">' + t('sosCall') + '</a>' +
       '<p class="muted small">' + t('sosCircle') + '</p>' +
@@ -382,10 +471,9 @@
       case 'role': state.role = v; state.tab = 'today'; break;
       case 'lang': state.lang = v; break;
       case 'tab': state.tab = v; break;
-      case 'checkin':
-        me.lastCheckin = state.simTime; me.wantsCall = false;
-        me.history = (me.history || []).concat([state.simTime]);
-        addLog('logCheckin', ME); break;
+      case 'checkin': markInTouch('logCheckin'); break;
+      case 'box-connect': connectBox(); return;
+      case 'box-disconnect': disconnectBox(); return;
       case 'wantcall':
         me.wantsCall = true; addLog('logWantCall', ME); break;
       case 'sos': openSos(); return;
