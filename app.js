@@ -1,14 +1,11 @@
-// Filo — non-commercial demo. All people, places and events are synthetic.
-// Everything is stored only in this browser (localStorage). No network calls.
 (function () {
   'use strict';
 
   var STORE_KEY = 'filo-state-v2';
   var HOUR = 3600 * 1000;
   var DAY = 24 * HOUR;
-  var ME = 'rosa'; // the person using the "Persona" view
+  var ME = 'rosa';
 
-  // ---------- state ----------
   function seed() {
     var start = new Date();
     start.setHours(9, 0, 0, 0);
@@ -18,7 +15,6 @@
       d.setHours(hour, minute || 0, 0, 0);
       return d.getTime();
     }
-    // Synthetic check-in history. Pattern: 14 days ago -> yesterday, '1' = tapped "Sto bene".
     function hist(pattern, hour) {
       var out = [];
       for (var i = 0; i < pattern.length; i++) if (pattern[i] === '1') out.push(at(i - pattern.length, hour, 0));
@@ -51,17 +47,16 @@
     try {
       var raw = localStorage.getItem(STORE_KEY);
       if (raw) return JSON.parse(raw);
-    } catch (e) { /* storage may be unavailable: fall back to seed */ }
+    } catch (e) {}
     return seed();
   }
 
   var state = load();
 
   function save() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
   }
 
-  // ---------- helpers ----------
   function t(key, vars) {
     var s = (I18N[state.lang] && I18N[state.lang][key]) || I18N.it[key] || key;
     if (vars) Object.keys(vars).forEach(function (k) { s = s.split('{' + k + '}').join(vars[k]); });
@@ -88,7 +83,6 @@
     state.log = state.log.slice(0, 30);
   }
 
-  // Status is a plain timer rule, never a health assessment.
   function status(p) {
     var now = state.simTime;
     if (sameDay(p.lastCheckin, now)) return 'ok';
@@ -99,7 +93,6 @@
     return 'waiting';
   }
 
-  // ---------- views ----------
   var LOGO = '<svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="19" fill="#d9f0ec"/>' +
     '<path d="M6 24c5-10 9 6 14-4s9 6 14-4" fill="none" stroke="#0f766e" stroke-width="3" stroke-linecap="round"/>' +
     '<circle cx="6" cy="24" r="3" fill="#0f766e"/><circle cx="34" cy="16" r="3" fill="#0f766e"/></svg>';
@@ -256,7 +249,6 @@
     '</section>';
   }
 
-  // 14 squares, one per day: in touch or not. A record of contact, not a score.
   function historyStrip(p) {
     var cells = '', n = 0;
     for (var i = 13; i >= 0; i--) {
@@ -279,7 +271,6 @@
     '</div>';
   }
 
-  // Activities Rosa is interested in: someone from the circle offers to go with her.
   function togetherCard(by) {
     var me = person(ME);
     var ids = Object.keys(state.interests);
@@ -374,8 +365,6 @@
     addLog(logKey, ME);
   }
 
-  // ---------- Filo Box (USB, Web Serial) ----------
-  // The box only sends button presses and door openings. No health data exists.
   var box = { supported: typeof navigator !== 'undefined' && 'serial' in navigator, port: null, reader: null, writer: null, connected: false, lastSent: null, error: null };
 
   function handleBoxLine(line) {
@@ -387,10 +376,9 @@
 
   function sendBox(cmd) {
     if (!box.writer) return;
-    box.writer.write(new TextEncoder().encode(cmd + '\n')).catch(function () { /* box unplugged */ });
+    box.writer.write(new TextEncoder().encode(cmd + '\n')).catch(function () {});
   }
 
-  // Tell the box whether today's "Sto bene" is done (green LED steady) or not (slow blink).
   function syncBox() {
     if (!box.connected) return;
     var cmd = sameDay(person(ME).lastCheckin, state.simTime) ? 'OK' : 'WAIT';
@@ -428,10 +416,10 @@
         buf = lines.pop();
         lines.forEach(function (l) { l = l.trim(); if (l) handleBoxLine(l); });
       }
-    } catch (e) { /* unplugged */ }
-    try { box.reader.releaseLock(); } catch (e) { /* ignore */ }
-    try { box.writer.releaseLock(); } catch (e) { /* ignore */ }
-    try { await port.close(); } catch (e) { /* ignore */ }
+    } catch (e) {}
+    try { box.reader.releaseLock(); } catch (e) {}
+    try { box.writer.releaseLock(); } catch (e) {}
+    try { await port.close(); } catch (e) {}
     box.reader = null; box.writer = null; box.port = null; box.connected = false;
     render();
   }
@@ -440,10 +428,8 @@
     if (box.reader) box.reader.cancel().catch(function () {});
   }
 
-  // For testing without hardware: FiloBox.receive('CHECKIN' | 'SOS' | 'DOOR').
   window.FiloBox = { receive: handleBoxLine };
 
-  // ---------- SOS dialog ----------
   var dialog = document.getElementById('dialog');
   function openSos() {
     if (dialog.open) return;
@@ -461,7 +447,6 @@
     render();
   });
 
-  // ---------- events ----------
   document.getElementById('app').addEventListener('click', function (e) {
     var el = e.target.closest('[data-action]');
     if (!el) return;

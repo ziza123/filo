@@ -1,4 +1,3 @@
-// All interface text. Italian is the default; English is for reviewers.
 window.I18N = {
   it: {
     tagline: 'Un filo che tiene vicini',
